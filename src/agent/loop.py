@@ -185,7 +185,63 @@ def parse_reply(text: str) -> Tuple[str, str, str, Args]:
         message goes back to the model, so say what to fix.
     """
     # BEGIN QUESTION 1.1
-    "*** REPLACE THIS LINE ***"
+    
+    decoder = json.JSONDecoder()
+
+    # we want to start after </think>
+    start = text.rfind("</think>")
+    if start != -1:
+      start = start + len("</think>")
+    else:
+      start =0
+
+    # Find start of JSON or if there is no JSON
+    start = text.find("{", start)
+    if start == -1:
+        raise ValueError("Reply is not a JSON")
+    
+    try:
+      data, idx = decoder.raw_decode(text, idx=start)
+    #   Check for extra JSONs
+      if text.find("{",idx) != -1:
+        raise ValueError("Reply has extra JSON after JSON ...probably")
+      
+    except json.JSONDecodeError as e:
+      raise ValueError("Reply is not valid JSON")
+
+
+    
+    if not isinstance(data, dict):
+        raise ValueError("Top-level JSON value must be an object")
+
+    # Pull remaining and have default prepared
+    remaining = data.get("remaining")
+    if remaining is None:
+        remaining = ""
+    else:
+        remaining=str(remaining)
+
+    # Pull note and have default prepared
+    note = data.get("note")
+    if note is None:
+        note = ""
+    else:
+        note=str(note)
+
+    # Pull tool and raise errors
+    tool = data.get("tool")
+    if tool is None:
+        raise ValueError("Tool is missing")
+    if not isinstance(tool, str) or tool == "":
+        raise ValueError("tool not a string or empty")
+
+    # Pull args and have default prepared
+    args = data.get("args") or {}
+    if not isinstance(args, dict):
+        raise ValueError("args isn't an ojbect")
+    
+    return remaining, note, tool, args
+      
     # END QUESTION 1.1
 
 
@@ -202,7 +258,31 @@ def execute(world, tool: str, args: Args) -> Tuple[Result, Optional[str]]:
     if tool == "go_to":
         # Q1.2: check the station and speed (see the handout), then drive.
         # BEGIN QUESTION 1.2
-        "*** REPLACE THIS LINE ***"
+
+        # Check if station is missing, not a string, or not on approved 'station' list
+        station = args.get("station")
+        if station is None or not isinstance(station,str):
+            world.bad_go_to = world.bad_go_to + 1
+            return {"result": "error", "detail": "Staion is None or not string"}, None
+
+        if station not in world.info["stations"]:
+            world.bad_go_to = world.bad_go_to + 1
+            return {"result": "error", "detail": "Staion is not in list"}, None
+
+
+        # Check if speed is missing and have default prepared. And check if speed value is valid
+        if "speed" not in args:
+            speed = world.info["default_speed"]
+        else:
+            speed = args.get("speed")
+
+        if not isinstance(speed, (int, float)) or isinstance(speed, bool) or not math.isfinite(speed) or speed<=0:
+            return {"result": "error", "detail": "speed is not a positive finite number"}, None
+        
+
+        return world.go_to(station, speed), None
+        
+
         # END QUESTION 1.2
     if tool == "look":
         photo = world.look()
@@ -323,11 +403,33 @@ class Guards(object):
         # as a repeat, and the model should hear "call look" before anything
         # else. Leave it until you reach Q2.2.
         # BEGIN QUESTION 2.2
-        "*** REPLACE THIS LINE ***"
+        if self.require_look == True and self.looked == False and \
+            (tool == "go_to" or tool == "report"):
+            return {"result": "error", "detail": (
+                "You have not looked at station {} yet. Call look now (args {{}}), "
+                "then go_to or report.".format(world.at))}
+
+                
         # END QUESTION 2.2
         # Q2.1: count this call in self.repeats; refuse it past MAX_REPEATS.
         # BEGIN QUESTION 2.1
-        "*** REPLACE THIS LINE ***"
+        # BEGIN QUESTION 2.1
+        needed_look = tool == "look" and self.require_look and not self.looked
+        if tool != "report":
+            key = (tool, json.dumps(args, sort_keys=True), world.at)
+            self.repeats[key] += 1
+            if self.repeats[key] > MAX_REPEATS and not needed_look:
+                if tool == "go_to":
+                    detail = ("you have already called go_to with these args "
+                              "from {} twice: you are going in circles. Carry "
+                              "on with the rest of the mission, or call report."
+                              .format(world.at))
+                else:
+                    detail = ("you have already called {} with these args at "
+                              "{} twice. Choose a different tool, or call "
+                              "report.".format(tool, world.at))
+                return {"result": "error", "detail": detail}
+        # END QUESTION 2.1
         # END QUESTION 2.1
         # Given: the dead-end guard. A station that isn't a string is left
         # to execute to reject.
@@ -401,7 +503,17 @@ def run_mission(mission_text: str, world, model: Model, max_steps: int = MAX_STE
         #    raises, set stop to "server_error: <message>" and break. Otherwise
         #    add its reply to history.
         # BEGIN QUESTION 1.3
-        "*** REPLACE THIS LINE ***"
+        
+        # call the model
+        try:
+            text, prompt_tokens, finish = model(send)
+        except Exception as e:
+            stop = "server_error: " + str(e)
+            break
+
+        # add reply to history
+        history.append( {"role": "assistant", "content": text})
+
         # END QUESTION 1.3
         seconds.append(time.time() - start)
         max_prompt = max(max_prompt, prompt_tokens)
@@ -411,7 +523,25 @@ def run_mission(mission_text: str, world, model: Model, max_steps: int = MAX_STE
         #    On ValueError: count it, record it in steps, tell the model what
         #    to fix, and continue with the next step of the loop.
         # BEGIN QUESTION 1.3
-        "*** REPLACE THIS LINE ***"
+
+        # parse reply
+        try:
+            remaining, note, tool, args = parse_reply(text)
+        # increment error count, record to steps, add 'user' message for model to learn, continue without error/fail
+        except ValueError as e:
+            steps.append({"raw": text, "error": str(e)})
+
+            if finish == "length":
+                history.append( {"role": "user", "content": "Error: " + str(e) + "Your reply was cut off at the length limit. Reply with one short JSON object, with a note under 40 words"})
+
+            else:
+                history.append( {"role": "user", "content": "Error: " + str(e) + ". Reply\
+                              with one JSON object. Inside a string, use single quotes\
+                             , never double quotes."})
+            bad_replies += 1
+            # print("REJECTED:", text)
+            continue
+        # print("PARSED:", text)
         # END QUESTION 1.3
 
         refusal = guards.refuse(tool, args, world)
