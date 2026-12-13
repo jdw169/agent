@@ -83,7 +83,7 @@ def _helper_main(layout, conn, parent_pid):
     info.height, info.width = perm.shape
     info.origin.position.x, info.origin.position.y = layout.origin
     info.origin.orientation.w = 1.0
-    problem = SE2Problem(perm, map_info=info, check_resolution=0.1, curvature=1.0)
+    problem = SE2Problem(perm, map_info=info, check_resolution=0.1, curvature=0.9)
     t0 = time.time()
     rm = Roadmap(problem, samplers["halton"](problem.extents), layout.num_vertices,
                  layout.connection_radius, lazy=True)
