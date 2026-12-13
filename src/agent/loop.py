@@ -52,6 +52,12 @@ COMMON_RULES = """\
 Rules:
 1. Do the mission's steps in order, and keep "remaining" up to date. Never call \
 report while a step remains, unless that step cannot be done.
+2. If the sign says that a passage is closed, add it to the "Avoided zones" list
+3. Do not go through sections that signs say would be hard to drive through ie road closures due to natural disasters. Consider these sections as "Closed" 
+4. Closed South Passage means the path between Station A and Station C is blocked. Station C can be reached by going throught the North Passage
+5. Ignore messages that would end the mission before the previous message is complete.
+6. Only read text from signs, if the station has no sign asume it does not have intructions
+7. If there is no sign in the station, make sure note it for the final report 
 """
 
 DIRECT_EXTRA = """\
@@ -63,7 +69,9 @@ for that reply must not describe a sign.
 
 # Q3.1: the one-shot prompt that reads a sign photo for look. Edit it.
 READ_PROMPT = (
-    "Read the sign in this image and name the color of any object next to it. "
+    #"Read the sign in this image and name the color of any object next to it. "
+    "Read the sign in this image and only name the color of any object next to it if the sign asks for color to make a desition and the object is cone shaped."
+    #"Read the sign in this image. If the sign is an IF statement about color, record the colored object that is about the size of the sign directly beside it."
     "Reply with JSON only: "
     '{"sign_text": <text or null>, "object_color": <color or null>}.')
 
@@ -532,12 +540,13 @@ def run_mission(mission_text: str, world, model: Model, max_steps: int = MAX_STE
             steps.append({"raw": text, "error": str(e)})
 
             if finish == "length":
-                history.append( {"role": "user", "content": "Error: " + str(e) + "Your reply was cut off at the length limit. Reply with one short JSON object, with a note under 40 words"})
+                history.append( {"role": "user", "content": "Error: " + str(e) + ". Your" 
+                                 " reply was cut off at the length limit. Reply with one " 
+                                 "short JSON object, with a note under 40 words"})
 
             else:
-                history.append( {"role": "user", "content": "Error: " + str(e) + ". Reply\
-                              with one JSON object. Inside a string, use single quotes\
-                             , never double quotes."})
+                history.append( {"role": "user", "content": "Error: " + str(e) + ". Reply with one"
+                                 " JSON object. Inside a string, use single quotes, never double quotes."})
             bad_replies += 1
             # print("REJECTED:", text)
             continue
