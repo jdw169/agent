@@ -11,8 +11,7 @@
   <arg name="map" default="small_basement_v2.yaml"/>
   <!-- v2: the staff map with the north walls redrawn where lockers were removed (2026-11-24). -->
   <arg name="map_dir" default="$(find agent)/maps"/>
-  <!-- Planning runs on the team laptop (roslaunch agent plan_server.launch there): the
-       detour pose at C takes ~23 s on a course laptop but 77-90 s on the car's Orin (MAXN).
+  <!-- Planning runs on the team laptop (roslaunch agent ptiut 77-90 s on the car's Orin (MAXN).
        If plan_server isn't running, the car plans itself; that needs about 135 s here. -->
   <arg name="remote_planning" default="true"/>
   <arg name="planning_budget_s" default="60"/>
@@ -32,6 +31,7 @@
     <arg name="use_namespace" value="true"/>
     <arg name="publish_tf" value="true"/>
     <arg name="tf_prefix" value="car/"/>
+    <arg name="flip_lidar" value="True"/>
   </include>
 
   <group ns="car">
