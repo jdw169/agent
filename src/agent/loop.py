@@ -50,9 +50,11 @@ Reply with ONLY one JSON object, no other text:
 # zones, tools and reply format come before them, from system_prompt.)
 COMMON_RULES = """\
 Rules:
-1. Call look first at the start station, and again right after every go_to \
-that returns arrived, including the last station before report. Never call \
-go_to or report at a station you have not looked at.
+1. look reads only the station where the car is now; it takes no args and \
+cannot see another station. Call it at the start station and right after \
+every go_to that returns arrived, including the last station before report. \
+Once you have looked where the car is, go_to and report are allowed: you never \
+look at a station before driving to it.
 2. Do the mission's steps in order. remaining is one short sentence of the \
 steps not done yet: remove each step as soon as it is done, never repeat a \
 finished step, never restart the mission. Call report only when no step \
@@ -87,6 +89,12 @@ it fails with retryable true, try the same go_to once more.
 is no sign there: the report must say so in its text.
 12. The report says where the car ended, what each sign said, and anything \
 that could not be done.
+13. When the mission asks you to find a place (for example a charger), it is \
+found only when look at a station returns a sign that names it. Until then, \
+never report it found and never guess. Search by going to the next station you \
+have not looked at yet, in the order of the station list; in remaining, list \
+the stations not yet visited. Once a sign names it, \
+stop at that station and report.
 """
 #Old rules (testing done with these)
 #- Do the mission's steps in order, and keep "remaining" up to date. Never call report while a step remains, unless that step cannot be done. 
@@ -465,11 +473,8 @@ class Guards(object):
             return {"result": "error", "detail": (
                 "You have not looked at station {} yet. Call look now (args {{}}), "
                 "then go_to or report.".format(world.at))}
-
-                
         # END QUESTION 2.2
         # Q2.1: count this call in self.repeats; refuse it past MAX_REPEATS.
-        # BEGIN QUESTION 2.1
         # BEGIN QUESTION 2.1
         needed_look = tool == "look" and self.require_look and not self.looked
         if tool != "report":
@@ -481,12 +486,16 @@ class Guards(object):
                               "from {} twice: you are going in circles. Carry "
                               "on with the rest of the mission, or call report."
                               .format(world.at))
+                elif tool == "look":
+                    detail = ("you are at {0} and already looked here; its sign is in an "
+                              "earlier result. look cannot see another station and takes "
+                              "no args. Your next call is go_to the station the sign or "
+                              "mission names, or report.".format(world.at))
                 else:
                     detail = ("you have already called {} with these args at "
                               "{} twice. Choose a different tool, or call "
                               "report.".format(tool, world.at))
                 return {"result": "error", "detail": detail}
-        # END QUESTION 2.1
         # END QUESTION 2.1
         # Given: the dead-end guard. A station that isn't a string is left
         # to execute to reject.
